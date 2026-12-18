@@ -7,7 +7,9 @@
 <link rel="manifest" href="manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0E6E61">
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<!-- Скрипты мессенджеров — async: если один не загрузится, страница всё равно покажется -->
+<script src="https://telegram.org/js/telegram-web-app.js" async></script>
+<script src="https://st.max.ru/js/max-web-app.js" async></script>
 <style>
   :root { --bg:#F3F5F4; --text:#14211D; --muted:#5B6B66; --line:#E1E7E4; --main:#0E6E61; --soft:#DCEFEA; }
   * { box-sizing: border-box; }
@@ -67,8 +69,18 @@
   <audio id="a" src="test_20min.mp3" preload="metadata"></audio>
 </main>
 <script>
-  const tg = window.Telegram && window.Telegram.WebApp;
-  if (tg) { tg.ready(); tg.expand(); }
+  // Telegram: window.Telegram.WebApp с initData; MAX: window.WebApp (MAX Bridge). Скрипты грузятся async.
+  const tgApp = () => (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? window.Telegram.WebApp : null);
+  const maxApp = () => (!tgApp() && window.WebApp && window.WebApp !== (window.Telegram && window.Telegram.WebApp) ? window.WebApp : null);
+  let platformLogged = false;
+  function initPlatform() {
+    const tg = tgApp();
+    if (tg) { try { tg.ready(); tg.expand(); } catch {} }
+    if (platformLogged) return;
+    if (tg) { log(`Telegram ${tg.platform}, версия ${tg.version}`); platformLogged = true; }
+    else if (maxApp()) { log('MAX (MAX Bridge подключён)'); platformLogged = true; }
+  }
+  window.addEventListener('load', () => { initPlatform(); if (!platformLogged) log('открыто в браузере (не Telegram и не MAX)'); });
   const a = document.getElementById('a');
   const $ = (id) => document.getElementById(id);
   const KEY = 'probe.position';
@@ -173,6 +185,7 @@
   $('unsave').onclick = async () => { try { await caches.delete(CACHE); log('удалено'); } catch {} offlineStatus(); };
   $('dl').onclick = () => {
     const url = new URL(FILE, location.href).href;
+    const tg = tgApp();
     if (tg && tg.downloadFile) {
       try { tg.downloadFile({ url, file_name: 'proba-ekspertnyi-sovet.mp3' }, (ok) => log(ok ? 'скачивание принято' : 'скачивание отменено')); }
       catch (e) { log('downloadFile: ' + e.message); }
@@ -190,7 +203,7 @@
   window.addEventListener('offline', offlineStatus);
   offlineStatus();
 
-  log(tg ? `Telegram ${tg.platform}, версия ${tg.version}` : 'открыто не в Telegram');
+  initPlatform();
 </script>
 </body>
 </html>
