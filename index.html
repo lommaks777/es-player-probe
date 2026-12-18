@@ -45,6 +45,19 @@
   </div>
 
   <div class="card">
+    <div class="muted">Офлайн: сохранить запись на этом устройстве</div>
+    <div id="offline" style="margin:6px 0 10px">проверяем…</div>
+    <div class="row">
+      <button type="button" id="save">Сохранить (9,6 МБ)</button>
+      <button type="button" id="playSaved">Играть сохранённое</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button type="button" id="dl">Скачать файл</button>
+      <button type="button" id="unsave">Удалить</button>
+    </div>
+  </div>
+
+  <div class="card">
     <div class="muted">Журнал: что происходило, пока приложение было скрыто</div>
     <div id="log"></div>
   </div>
@@ -112,6 +125,64 @@
     navigator.mediaSession.setActionHandler('seekbackward', () => { a.currentTime -= 15; });
     navigator.mediaSession.setActionHandler('seekforward', () => { a.currentTime += 15; });
   }
+  // ---- Офлайн: Cache API (как будет в приложении) + скачивание файла средствами Telegram
+  const FILE = 'test_20min.mp3';
+  const CACHE = 'es-audio-v1';
+  const mb = (b) => (b / 1048576).toFixed(1).replace('.', ',') + ' МБ';
+  async function offlineStatus() {
+    const parts = [];
+    try {
+      const hit = 'caches' in window && await (await caches.open(CACHE)).match(FILE);
+      parts.push(hit ? 'запись сохранена на устройстве ✓' : 'запись не сохранена');
+    } catch (e) { parts.push('хранилище недоступно: ' + e.name); }
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        parts.push(`занято ${mb(est.usage || 0)} из доступных ${mb(est.quota || 0)}`);
+      }
+      if (navigator.storage && navigator.storage.persisted) {
+        parts.push(await navigator.storage.persisted() ? 'хранилище постоянное' : 'хранилище могут очистить');
+      }
+    } catch {}
+    parts.push(navigator.onLine ? 'сеть есть' : 'сети нет');
+    $('offline').textContent = parts.join(' · ');
+  }
+  $('save').onclick = async () => {
+    try {
+      if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+      const c = await caches.open(CACHE);
+      const t = performance.now();
+      await c.add(FILE);
+      log(`сохранено за ${Math.round((performance.now() - t) / 1000)} с`);
+    } catch (e) { log('сохранить не удалось: ' + e.name + ' ' + e.message); }
+    offlineStatus();
+  };
+  $('playSaved').onclick = async () => {
+    try {
+      const r = await (await caches.open(CACHE)).match(FILE);
+      if (!r) { log('сохранённой записи нет'); return; }
+      const pos = a.currentTime;
+      a.src = URL.createObjectURL(await r.blob());
+      a.addEventListener('loadedmetadata', () => { a.currentTime = pos; a.play(); }, { once: true });
+      log('играю из памяти устройства' + (navigator.onLine ? '' : ' без сети ✓'));
+    } catch (e) { log('не получилось: ' + e.name); }
+  };
+  $('unsave').onclick = async () => { try { await caches.delete(CACHE); log('удалено'); } catch {} offlineStatus(); };
+  $('dl').onclick = () => {
+    const url = new URL(FILE, location.href).href;
+    if (tg && tg.downloadFile) {
+      try { tg.downloadFile({ url, file_name: 'proba-ekspertnyi-sovet.mp3' }, (ok) => log(ok ? 'скачивание принято' : 'скачивание отменено')); }
+      catch (e) { log('downloadFile: ' + e.message); }
+    } else {
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'proba-ekspertnyi-sovet.mp3' });
+      document.body.appendChild(link); link.click(); link.remove();
+      log('скачивание через браузер');
+    }
+  };
+  window.addEventListener('online', offlineStatus);
+  window.addEventListener('offline', offlineStatus);
+  offlineStatus();
+
   log(tg ? `Telegram ${tg.platform}, версия ${tg.version}` : 'открыто не в Telegram');
 </script>
 </body>
