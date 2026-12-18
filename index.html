@@ -87,8 +87,16 @@
   const fmt = (s) => { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const store = {
     get() { try { return Number(localStorage.getItem(KEY)) || 0; } catch { return 0; } },
-    set(v) { try { localStorage.setItem(KEY, String(v)); } catch {} },
-    clear() { try { localStorage.removeItem(KEY); } catch {} }
+    set(v) {
+      try { localStorage.setItem(KEY, String(v)); } catch {}
+      const m = maxApp();                                   // MAX: своё хранилище на устройстве
+      if (m && m.DeviceStorage) { try { m.DeviceStorage.setItem(KEY, String(Math.floor(v))).catch(() => {}); } catch {} }
+    },
+    clear() {
+      try { localStorage.removeItem(KEY); } catch {}
+      const m = maxApp();
+      if (m && m.DeviceStorage) { try { m.DeviceStorage.removeItem(KEY).catch(() => {}); } catch {} }
+    }
   };
   let hiddenAt = null;
   function log(msg) {
@@ -96,11 +104,22 @@
     $('log').textContent = `${t}  ${msg}  [запись ${fmt(a.currentTime)}]\n` + $('log').textContent;
   }
 
-  const saved = store.get();
-  if (saved > 5) {
-    $('resume').textContent = `Продолжим с ${fmt(saved)} (место сохранено на этом устройстве)`;
-    a.addEventListener('loadedmetadata', () => { a.currentTime = saved; }, { once: true });
+  function offerResume(pos, where) {
+    if (!(pos > 5) || a.currentTime > 5) return;
+    $('resume').textContent = `Продолжим с ${fmt(pos)} (место сохранено: ${where})`;
+    if (a.readyState >= 1) a.currentTime = pos;
+    else a.addEventListener('loadedmetadata', () => { a.currentTime = pos; }, { once: true });
   }
+  offerResume(store.get(), 'память страницы');
+  window.addEventListener('load', () => {                  // MAX: место из DeviceStorage
+    const m = maxApp();
+    if (!m || !m.DeviceStorage) return;
+    m.DeviceStorage.getItem(KEY).then((r) => {
+      const v = Number(r && r.value) || 0;
+      log(`DeviceStorage MAX: место ${v ? fmt(v) : 'не сохранено'}`);
+      if (!store.get()) offerResume(v, 'DeviceStorage MAX');
+    }).catch((e) => log('DeviceStorage MAX недоступен: ' + JSON.stringify(e)));
+  });
 
   $('play').onclick = () => (a.paused ? a.play() : a.pause());
   $('back').onclick = () => { a.currentTime = Math.max(0, a.currentTime - 15); };
@@ -163,8 +182,10 @@
     $('offline').textContent = parts.join(' · ');
   }
   $('save').onclick = async () => {
+    log('сохраняю…');
+    if (!('caches' in window)) { log('хранилище файлов (Cache API) в этом окне недоступно'); offlineStatus(); return; }
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch {}
     try {
-      if (navigator.storage && navigator.storage.persist) await navigator.storage.persist();
       const c = await caches.open(CACHE);
       const t = performance.now();
       await c.add(FILE);
@@ -186,7 +207,13 @@
   $('dl').onclick = () => {
     const url = new URL(FILE, location.href).href;
     const tg = tgApp();
-    if (tg && tg.downloadFile) {
+    const m = maxApp();
+    if (m && m.downloadFile) {
+      log('скачиваю через MAX…');
+      m.downloadFile(url, 'proba-ekspertnyi-sovet.mp3')
+        .then(({ status }) => log(status === 'downloading' ? 'MAX: скачивание началось ✓' : 'MAX: скачивание отменено'))
+        .catch((e) => log('MAX downloadFile: ' + JSON.stringify(e)));
+    } else if (tg && tg.downloadFile) {
       try { tg.downloadFile({ url, file_name: 'proba-ekspertnyi-sovet.mp3' }, (ok) => log(ok ? 'скачивание принято' : 'скачивание отменено')); }
       catch (e) { log('downloadFile: ' + e.message); }
     } else {
