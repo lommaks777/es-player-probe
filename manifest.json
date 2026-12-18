@@ -1,0 +1,10 @@
+{
+  "name": "Проба плеера — Экспертный совет",
+  "short_name": "Проба плеера",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F3F5F4",
+  "theme_color": "#0E6E61",
+  "icons": []
+}
