@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Проба плеера</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --bg:#F3F5F4; --text:#14211D; --muted:#5B6B66; --line:#E1E7E4; --main:#0E6E61; --soft:#DCEFEA; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, system-ui, sans-serif; }
+  main { max-width:480px; margin:0 auto; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:20px; margin:0; }
+  .muted { color:var(--muted); font-size:14px; }
+  .time { font-size:32px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  button { min-height:44px; min-width:44px; padding:0 14px; border-radius:12px; border:1px solid var(--line);
+           background:#fff; color:var(--text); font-size:15px; font-weight:600; }
+  button.main { background:var(--main); color:#fff; border:none; flex:1; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px; }
+  #log { font:12px/1.5 ui-monospace, Menlo, monospace; white-space:pre-wrap; max-height:40vh; overflow:auto; }
+  .ok { color:var(--main); font-weight:700; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Проба плеера мини-приложения</h1>
+  <p class="muted">Каждые 30 секунд голос называет время записи. Проверяем: играет ли звук, когда Telegram
+    свёрнут или экран заблокирован, и продолжается ли запись с места после закрытия.</p>
+
+  <div class="card">
+    <div class="time" id="pos">0:00</div>
+    <div class="muted" id="resume"></div>
+  </div>
+
+  <div class="row">
+    <button type="button" id="back" aria-label="Назад на 15 секунд">−15</button>
+    <button type="button" class="main" id="play">Играть</button>
+    <button type="button" id="fwd" aria-label="Вперёд на 15 секунд">+15</button>
+    <button type="button" id="speed">1×</button>
+  </div>
+  <div class="row">
+    <button type="button" id="jump">С 10:00</button>
+    <button type="button" id="clear">Сбросить место</button>
+  </div>
+
+  <div class="card">
+    <div class="muted">Журнал: что происходило, пока приложение было скрыто</div>
+    <div id="log"></div>
+  </div>
+  <audio id="a" src="test_20min.mp3" preload="metadata"></audio>
+</main>
+<script>
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+  const a = document.getElementById('a');
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'probe.position';
+  const fmt = (s) => { s = Math.floor(s || 0); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const store = {
+    get() { try { return Number(localStorage.getItem(KEY)) || 0; } catch { return 0; } },
+    set(v) { try { localStorage.setItem(KEY, String(v)); } catch {} },
+    clear() { try { localStorage.removeItem(KEY); } catch {} }
+  };
+  let hiddenAt = null;
+  function log(msg) {
+    const t = new Date().toLocaleTimeString('ru-RU');
+    $('log').textContent = `${t}  ${msg}  [запись ${fmt(a.currentTime)}]\n` + $('log').textContent;
+  }
+
+  const saved = store.get();
+  if (saved > 5) {
+    $('resume').textContent = `Продолжим с ${fmt(saved)} (место сохранено на этом устройстве)`;
+    a.addEventListener('loadedmetadata', () => { a.currentTime = saved; }, { once: true });
+  }
+
+  $('play').onclick = () => (a.paused ? a.play() : a.pause());
+  $('back').onclick = () => { a.currentTime = Math.max(0, a.currentTime - 15); };
+  $('fwd').onclick = () => { a.currentTime = a.currentTime + 15; };
+  $('jump').onclick = () => { a.currentTime = 600; a.play(); };
+  $('clear').onclick = () => { store.clear(); $('resume').textContent = 'Место сброшено'; };
+  const speeds = [1, 1.25, 1.5, 2];
+  $('speed').onclick = () => {
+    a.playbackRate = speeds[(speeds.indexOf(a.playbackRate) + 1) % speeds.length];
+    $('speed').textContent = String(a.playbackRate).replace('.', ',') + '×';
+  };
+
+  a.addEventListener('play', () => { $('play').textContent = 'Пауза'; log('play'); });
+  a.addEventListener('pause', () => { $('play').textContent = 'Играть'; log('pause'); store.set(a.currentTime); });
+  let lastSave = 0;
+  a.addEventListener('timeupdate', () => {
+    $('pos').textContent = fmt(a.currentTime);
+    if (Date.now() - lastSave > 5000) { store.set(a.currentTime); lastSave = Date.now(); }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      hiddenAt = { wall: Date.now(), pos: a.currentTime };
+      log('скрыто');
+    } else if (hiddenAt) {
+      const wall = (Date.now() - hiddenAt.wall) / 1000;
+      const moved = a.currentTime - hiddenAt.pos;
+      const verdict = moved > wall * 0.8 ? 'играло в фоне ✓' : (a.paused ? 'остановилось' : 'стояло, теперь играет');
+      log(`снова видно: прошло ${Math.round(wall)} с, запись продвинулась на ${Math.round(moved)} с — ${verdict}`);
+      hiddenAt = null;
+    }
+  });
+  window.addEventListener('pagehide', () => { store.set(a.currentTime); });
+
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: 'Проба: отметки времени', artist: 'Экспертный совет' });
+    navigator.mediaSession.setActionHandler('seekbackward', () => { a.currentTime -= 15; });
+    navigator.mediaSession.setActionHandler('seekforward', () => { a.currentTime += 15; });
+  }
+  log(tg ? `Telegram ${tg.platform}, версия ${tg.version}` : 'открыто не в Telegram');
+</script>
+</body>
+</html>
